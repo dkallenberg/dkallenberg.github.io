@@ -94,6 +94,8 @@
     html:not(.dark) .text-blue-300, html:not(.dark) .text-blue-400, html:not(.dark) .hover\:text-blue-300:hover { color:#1d4ed8; }
     html:not(.dark) .text-emerald-300, html:not(.dark) .text-emerald-400 { color:#047857; }
     html:not(.dark) .text-amber-400, html:not(.dark) .hover\:text-amber-300:hover { color:#b45309; }
+    html:not(.dark) .text-violet-300, html:not(.dark) .text-violet-400 { color:#6d28d9; }
+    html:not(.dark) .text-teal-300, html:not(.dark) .text-teal-400 { color:#0f766e; }
     html:not(.dark) .text-blue-400 { color:#1d4ed8; }
     html:not(.dark) .bg-red-950\/30 { background-color:rgba(254,226,226,.7); }
     html:not(.dark) .bg-blue-950\/30 { background-color:rgba(219,234,254,.7); }
@@ -136,6 +138,10 @@
       </div>
 
     </div>
+    <!-- Pinned current-match bar (one cell per event) -->
+    <div id="liveBar" class="hidden border-t border-slate-800">
+      <div id="liveBarInner" class="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 py-2 grid gap-2"></div>
+    </div>
   </header>
 
   <!-- Main Container -->
@@ -170,9 +176,9 @@
       </div>
 
       <details class="text-xs text-slate-400">
-        <summary class="cursor-pointer hover:text-slate-200 w-fit">Already have an event code?</summary>
+        <summary class="cursor-pointer hover:text-slate-200 w-fit">Already have event codes? (enter two to view HS and MS together)</summary>
         <div class="flex flex-col sm:flex-row gap-2 mt-3">
-          <input id="eventSkuInput" type="text" placeholder="e.g. RE-V5RC-26-4480"
+          <input id="eventSkuInput" type="text" placeholder="One code, or two separated by a comma"
             class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 uppercase tracking-wide transition" />
           <button id="fetchDataBtn" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-5 py-2.5 rounded-xl transition flex items-center justify-center space-x-2 text-sm min-w-[130px]">
             <i data-lucide="refresh-cw" id="fetchIcon" class="w-4 h-4"></i>
@@ -198,7 +204,10 @@
     </section>
 
     <section id="eventsSection" class="hidden space-y-3">
-      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Upcoming events</h3>
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Upcoming events</h3>
+        <button id="viewSelectedBtn" class="hidden bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">View selected together</button>
+      </div>
       <div id="eventsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
     </section>
 
@@ -302,6 +311,9 @@
         />
       </div>
 
+      <!-- Event filter (only with two or more events) -->
+      <div id="evFilterBar" class="hidden flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800"></div>
+
       <!-- Status Filter dropdown -->
       <div class="flex items-center space-x-2 w-full sm:w-auto justify-end">
         <label class="text-xs text-slate-400">Status:</label>
@@ -319,6 +331,8 @@
       <div id="matchesContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <!-- Match Cards Rendered Dynamically -->
       </div>
+      <!-- Two-column layout (one column per event); shown only on wide screens -->
+      <div id="matchesDual" class="hidden md:grid grid-cols-2 gap-4 items-start"></div>
       
       <!-- Empty State -->
       <div id="emptyMatchesState" class="hidden bg-slate-800/40 border border-slate-800 rounded-2xl p-12 text-center space-y-3">
@@ -465,6 +479,9 @@
     const state = {
       apiKey: DEFAULT_BEARER_TOKEN,
       currentSku: '',
+      skus: [],
+      events: [],
+      evFilter: 'all',
       eventTeams: [],
       fromList: false,
       teamFilter: 'all', // 'all', '586', '587'
@@ -496,6 +513,11 @@
       bracketLink: document.getElementById('bracketLink'),
       backLabel: document.getElementById('backLabel'),
       teamFilterBar: document.getElementById('teamFilterBar'),
+      liveBar: document.getElementById('liveBar'),
+      liveBarInner: document.getElementById('liveBarInner'),
+      matchesDual: document.getElementById('matchesDual'),
+      evFilterBar: document.getElementById('evFilterBar'),
+      viewSelectedBtn: document.getElementById('viewSelectedBtn'),
       eventSkuInput: document.getElementById('eventSkuInput'),
       fetchDataBtn: document.getElementById('fetchDataBtn'),
       fetchIcon: document.getElementById('fetchIcon'),
@@ -548,6 +570,10 @@
       elements.findEventsBtn.addEventListener('click', handleFindEvents);
       elements.teamInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleFindEvents(); });
       elements.backBtn.addEventListener('click', backToEvents);
+      elements.viewSelectedBtn.addEventListener('click', () => {
+        const skus = [...elements.eventsList.querySelectorAll('.pick-event:checked')].map(c => c.dataset.sku);
+        if (skus.length) openEvents(skus);
+      });
       elements.changeTeamsBtn.addEventListener('click', () => {
         elements.teamStep.classList.remove('hidden');
         elements.eventsSection.classList.add('hidden');
@@ -604,9 +630,16 @@
       }
       followTokens = tokens;
       updateHeaderTeams();
-      state.currentSku = sku;
       state.fromList = false;
-      fetchEventData(sku);
+      openEvents(sku.split(/[\s,;]+/).filter(Boolean).slice(0, 4));
+    }
+
+    function openEvents(skus) {
+      state.skus = skus;
+      state.currentSku = skus.join(',');
+      state.evFilter = 'all';
+      elements.eventSkuInput.value = skus.join(', ');
+      fetchEventData(skus);
     }
 
     function updateHeaderTeams() {
@@ -686,8 +719,36 @@
         h.innerHTML = `<span>${text} (${n})</span><span class="flex-1 h-px bg-slate-700"></span>`;
         elements.eventsList.appendChild(h);
       };
+      // Same-day events at the same place (e.g. HS and MS tournaments) get a combined card
+      const groups = new Map();
+      events.forEach(e => {
+        const place = (e.ev.location?.venue || e.ev.location?.city || '').trim().toLowerCase();
+        if (!place) return;
+        const k = evDay(e.ev.start) + '|' + place;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(e);
+      });
+      const pairBefore = new Map();
+      groups.forEach(list => { if (list.length > 1) pairBefore.set(list.map(x => x.ev.sku).sort()[0], list); });
+      const renderPair = (list) => {
+        const box = document.createElement('div');
+        box.className = 'col-span-full bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3';
+        const place = list[0].ev.location?.venue || list[0].ev.location?.city || '';
+        box.innerHTML = `
+          <div class="space-y-1 min-w-0">
+            <div class="text-xs font-bold uppercase tracking-wider text-emerald-400">${list.length} events, same day, same place</div>
+            <div class="text-xs text-slate-300">${esc(place)} · ${esc(formatDateRange(list[0].ev.start, list[0].ev.end))}</div>
+            <div class="text-sm font-semibold text-white">${list.map(x => esc(x.ev.name)).join('<br>')}</div>
+          </div>
+          <button data-skus="${esc(list.map(x => x.ev.sku).join(','))}" class="view-multi bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">View both</button>`;
+        elements.eventsList.appendChild(box);
+      };
+      const pairedDone = new Set();
       [...up, ...past].forEach((item) => {
         const { ev, teams } = item;
+        for (const [firstSku, list] of pairBefore) {
+          if (!pairedDone.has(firstSku) && list.some(x => x === item)) { pairedDone.add(firstSku); renderPair(list); }
+        }
         if (past.length && up.length && item === up[0]) addHead('Upcoming and today', up.length);
         if (past.length && item === past[0]) addHead('Past events', past.length);
         const loc = [ev.location?.city, ev.location?.region, ev.location?.country].filter(Boolean).join(', ');
@@ -708,17 +769,26 @@
             </div>
           </div>
           <div class="flex items-center justify-between">
-            <span class="font-mono text-[11px] text-slate-500">${esc(ev.sku)}</span>
+            <label class="flex items-center gap-2 text-[11px] text-slate-500 font-mono cursor-pointer"><input type="checkbox" class="pick-event" data-sku="${esc(ev.sku)}" aria-label="Select to view together">${esc(ev.sku)}</label>
             <button data-sku="${esc(ev.sku)}" class="view-event bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">View matches</button>
           </div>`;
         elements.eventsList.appendChild(card);
       });
       elements.eventsList.querySelectorAll('.view-event').forEach(b => b.addEventListener('click', () => {
-        state.currentSku = b.dataset.sku;
         state.fromList = true;
-        elements.eventSkuInput.value = b.dataset.sku;
-        fetchEventData(b.dataset.sku);
+        openEvents([b.dataset.sku]);
       }));
+      elements.eventsList.querySelectorAll('.view-multi').forEach(b => b.addEventListener('click', () => {
+        state.fromList = true;
+        openEvents(b.dataset.skus.split(','));
+      }));
+      const updatePicked = () => {
+        const n = elements.eventsList.querySelectorAll('.pick-event:checked').length;
+        elements.viewSelectedBtn.classList.toggle('hidden', n < 2);
+        elements.viewSelectedBtn.textContent = `View ${n} selected together`;
+      };
+      elements.eventsList.querySelectorAll('.pick-event').forEach(c => c.addEventListener('change', updatePicked));
+      updatePicked();
       elements.eventsSection.classList.remove('hidden');
       lucide.createIcons();
     }
@@ -737,10 +807,10 @@
     }
 
     async function refreshNow() {
-      if (refreshing || !state.currentSku || elements.eventDetail.classList.contains('hidden')) return;
+      if (refreshing || !state.skus.length || elements.eventDetail.classList.contains('hidden')) return;
       refreshing = true;
       try {
-        await fetchFromLiveApi(state.currentSku, true);
+        await fetchFromLiveApi(state.skus, true);
         lastRefreshAt = Date.now();
         stampUpdated(false);
       } catch (err) {
@@ -774,6 +844,7 @@
 
     function backToEvents() {
       stopAutoRefresh();
+      elements.liveBar.classList.add('hidden');
       elements.eventDetail.classList.add('hidden');
       if (elements.eventsList.children.length) elements.eventsSection.classList.remove('hidden');
       if (elements.foundTeams.children.length) elements.foundTeamsSection.classList.remove('hidden');
@@ -781,12 +852,12 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    async function fetchEventData(sku) {
+    async function fetchEventData(skus) {
       setLoading(true);
       hideStatus();
 
       try {
-        await fetchFromLiveApi(sku);
+        await fetchFromLiveApi(skus);
         startAutoRefresh();
       } catch (err) {
         console.error(err);
@@ -796,12 +867,7 @@
       }
     }
 
-    async function fetchFromLiveApi(sku, silent = false) {
-      if (!state.apiKey) {
-        throw new Error('API token is missing from the page.');
-      }
-
-      const token = state.apiKey.trim();
+    async function loadOneEvent(sku) {
       const fetchWithAuth = apiGet;
       const fetchAll = apiAll;
 
@@ -811,7 +877,6 @@
       }
 
       const eventObj = eventJson.data[0];
-      state.eventEnd = eventObj.end || eventObj.start || '';
       const eventId = eventObj.id;
       const divisions = eventObj.divisions || [{ id: 1 }];
 
@@ -953,23 +1018,70 @@
         skillsCount: totalRank.size
       };
 
-      processEventData(liveData, silent);
+      liveData.sku = sku;
+      liveData.endDay = eventObj.end || eventObj.start || '';
+      liveData.grades = [...targetTeamsMap.values()].map(t => String(t.grade || '')).filter(Boolean);
+      liveData.matches.forEach(m => { m.sku = sku; });
+      return liveData;
+    }
+
+    // Decide whether an event is the High School or Middle School one
+    function detectLevel(d) {
+      const g = d.grades.join(' ').toLowerCase();
+      const ms = (g.match(/middle/g) || []).length, hs = (g.match(/high/g) || []).length;
+      if (ms !== hs) return ms > hs ? 'MS' : 'HS';
+      const n = `${d.name} ${d.program} ${d.sku}`.toLowerCase();
+      if (/middle school|\bms\b|vexms|v5rc-ms/.test(n)) return 'MS';
+      if (/high school|\bhs\b|vexhs|v5rc-hs/.test(n)) return 'HS';
+      return null;
+    }
+
+    async function fetchFromLiveApi(skus, silent = false) {
+      const list = Array.isArray(skus) ? skus : [skus];
+      const results = await Promise.all(list.map(loadOneEvent));
+      const used = new Set();
+      results.forEach((r, i) => {
+        let label = detectLevel(r);
+        if (!label || used.has(label)) label = results.length > 1 ? 'E' + (i + 1) : '';
+        used.add(label);
+        r.label = label;
+        r.matches.forEach(m => { m.ev = label; });
+        r.teams.forEach(t => { t.ev = label; });
+        r.skills.forEach(t => { t.ev = label; });
+      });
+      const tsOf = (m) => m.ts || '';
+      const matches = results.flatMap(r => r.matches).sort((a, b) => (tsOf(a) && tsOf(b) && tsOf(a) !== tsOf(b)) ? (tsOf(a) < tsOf(b) ? -1 : 1)
+        : (a.round - b.round) || (a.instance - b.instance) || (a.matchnum - b.matchnum));
+      state.eventEnd = results.map(r => r.endDay).sort().slice(-1)[0] || '';
+      const first = results[0];
+      processEventData({
+        name: results.map(r => r.name).join(' + '),
+        program: [...new Set(results.map(r => r.program))].join(' / '),
+        date: first.date,
+        location: first.location,
+        venue: first.venue,
+        events: results.map(r => ({ label: r.label, name: r.name, sku: r.sku, current: r.eventCurrent, skillsCount: r.skillsCount })),
+        teams: results.flatMap(r => r.teams),
+        matches,
+        skills: results.flatMap(r => r.skills)
+      }, silent);
     }
 
     // --- Process & Render Pipeline ---
     function processEventData(data, silent = false) {
       state.eventData = data;
       state.matches = data.matches || [];
-      state.eventCurrent = data.eventCurrent || null;
+      state.events = data.events || [];
       state.skills = data.skills || [];
-      state.skillsCount = data.skillsCount || 0;
+      if (state.evFilter !== 'all' && !state.events.some(e => e.label === state.evFilter)) state.evFilter = 'all';
       state.standings = data.teams || [];
       const names = new Set(state.standings.map(t => t.team));
       state.matches.forEach(m => [...m.red, ...m.blue].forEach(t => { if (isTargetTeam(t)) names.add(t.toUpperCase()); }));
       state.eventTeams = [...names].sort();
       if (state.teamFilter !== 'all' && !state.eventTeams.some(t => matchesTeamFilter(t, state.teamFilter))) state.teamFilter = 'all';
       renderTeamFilters();
-      elements.bracketLink.href = 'vex-finals-bracket.html?' + new URLSearchParams({ sku: state.currentSku, teams: followTokens.join(',') }).toString();
+      renderEvFilters();
+      elements.bracketLink.href = 'vex-finals-bracket.html?' + new URLSearchParams({ sku: state.skus.join(','), teams: followTokens.join(',') }).toString();
       elements.backLabel.textContent = elements.eventsList.children.length ? 'Back to upcoming events' : 'Back to top';
       if (!silent) {
         elements.eventDetail.classList.remove('hidden');
@@ -980,7 +1092,7 @@
 
       // Update Header Info
       elements.eventName.textContent = data.name || 'VEX Robotics Tournament';
-      elements.eventSkuBadge.textContent = state.currentSku;
+      elements.eventSkuBadge.textContent = state.skus.join(' + ');
       elements.eventProgramBadge.textContent = data.program || 'VRC';
       elements.eventDate.textContent = data.date || 'Date TBD';
       elements.eventLocation.textContent = data.location || 'Location TBD';
@@ -1016,10 +1128,57 @@
       elements.statAvgWinRate.textContent = `${winRate}%`;
     }
 
+
+    // --- Multi-event helpers ---
+    const EV_STYLE = { HS: 'bg-violet-500/20 text-violet-300 border-violet-500/40', MS: 'bg-teal-500/20 text-teal-300 border-teal-500/40' };
+    const evTag = (label) => label ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${EV_STYLE[label] || 'bg-slate-700 text-slate-200 border-slate-600'}">${esc(label)}</span>` : '';
+    const evVisible = (label) => state.evFilter === 'all' || label === state.evFilter;
+    const multiEv = () => state.events.length > 1;
+
+    function renderEvFilters() {
+      if (!multiEv()) { elements.evFilterBar.className = 'hidden'; elements.evFilterBar.innerHTML = ''; return; }
+      elements.evFilterBar.className = 'flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800';
+      const on = 'bg-slate-800 text-white shadow-sm', off = 'text-slate-400 hover:text-white';
+      const mk = (v, t) => `<button data-ev="${esc(v)}" class="${state.evFilter === v ? on : off} font-semibold text-xs px-3 py-1.5 rounded-lg transition">${esc(t)}</button>`;
+      elements.evFilterBar.innerHTML = mk('all', 'Both') + state.events.map(e => mk(e.label, e.label)).join('');
+      elements.evFilterBar.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+        state.evFilter = b.dataset.ev; renderEvFilters(); renderMatches(); renderStandings(); renderSkills();
+      }));
+    }
+
+    // Pinned bar: the current match (first match with no score) for each event, plus your next match there
+    function renderLiveBar() {
+      const evs = state.events.filter(e => e.current);
+      if (!state.events.length) { elements.liveBar.classList.add('hidden'); return; }
+      const away = (q) => q === 0 ? 'on now' : q === 1 ? 'up next' : `${q} away`;
+      const cells = state.events.map(e => {
+        const mine = state.matches.filter(m => m.ev === e.label && m.queue !== null && m.queue !== undefined
+          && (state.teamFilter === 'all' || [...m.red, ...m.blue].some(t => isTargetTeam(t) && matchesTeamFilter(t, state.teamFilter))))
+          .sort((a, b) => a.queue - b.queue)[0];
+        const c = e.current;
+        return `
+          <div class="min-w-0 bg-amber-500/10 border border-amber-500/30 rounded-xl px-2.5 py-1.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+              ${multiEv() ? evTag(e.label) : ''}
+              <span class="relative flex h-2 w-2 shrink-0"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-amber-400"></span></span>
+              <span class="text-[11px] text-slate-400 shrink-0">Now</span>
+              <span class="text-sm font-bold text-white truncate">${c ? esc(c.name) : 'Done'}</span>
+              ${c && c.field ? `<span class="text-[11px] text-slate-400 truncate hidden sm:inline">· ${esc(c.field)}</span>` : ''}
+            </div>
+            <div class="text-[11px] text-amber-400 font-semibold truncate">${c ? (mine ? `Yours: ${esc(mine.name)} (${away(mine.queue)})` : 'No more matches for you') : 'All matches scored'}</div>
+          </div>`;
+      });
+      elements.liveBarInner.style.gridTemplateColumns = `repeat(${Math.max(1, cells.length)}, minmax(0, 1fr))`;
+      elements.liveBarInner.innerHTML = cells.join('');
+      elements.liveBar.classList.toggle('hidden', elements.eventDetail.classList.contains('hidden'));
+    }
+
     function renderMatches() {
       elements.matchesContainer.innerHTML = '';
+      elements.matchesDual.innerHTML = '';
       
       const filtered = state.matches.filter(m => {
+        if (!evVisible(m.ev)) return false;
         // 1. Team filter (All vs 586 vs 587)
         if (state.teamFilter !== 'all' && ![...m.red, ...m.blue].some(t => isTargetTeam(t) && matchesTeamFilter(t, state.teamFilter))) return false;
 
@@ -1037,24 +1196,7 @@
         return true;
       });
 
-      // Current-match banner
-      const nextMine = filtered.filter(m => m.queue !== null && m.queue !== undefined).sort((a, b) => a.queue - b.queue)[0];
-      if (state.eventCurrent) {
-        const c = state.eventCurrent;
-        const away = (q) => q === 0 ? 'on now' : q === 1 ? 'up next' : `${q} matches away`;
-        elements.currentBanner.className = 'bg-amber-500/10 border border-amber-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2';
-        elements.currentBanner.innerHTML = `
-          <div class="flex items-center gap-2.5 text-sm">
-            <span class="relative flex h-2.5 w-2.5"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400"></span></span>
-            <span class="text-slate-300">Current match:</span>
-            <span class="font-bold text-white">${esc(c.name)}</span>
-            ${c.field ? `<span class="text-xs text-slate-400">· ${esc(c.field)}</span>` : ''}
-          </div>
-          <div class="text-xs text-amber-400 font-semibold">${nextMine ? `Your next: ${esc(nextMine.name)} (${away(nextMine.queue)})` : 'No more matches for your selection'}</div>`;
-      } else {
-        elements.currentBanner.className = 'hidden';
-        elements.currentBanner.innerHTML = '';
-      }
+      renderLiveBar();
 
       if (filtered.length === 0) {
         elements.emptyMatchesState.classList.remove('hidden');
@@ -1063,7 +1205,7 @@
 
       elements.emptyMatchesState.classList.add('hidden');
 
-      const renderCard = (m) => {
+      const renderCard = (m, target, showTag) => {
         const card = document.createElement('div');
         const isCurrent = m.queue === 0;
         const isCompleted = m.status === 'completed';
@@ -1077,6 +1219,7 @@
         let cardHtml = `
           <div class="flex items-center justify-between border-b border-slate-700/60 pb-2.5">
             <div class="flex items-center space-x-2">
+              ${showTag ? evTag(m.ev) : ''}
               <span class="font-bold text-sm text-white">${m.name}</span>
               <span class="text-[11px] bg-slate-900 text-slate-400 px-2 py-0.5 rounded-md border border-slate-700 font-mono">${m.field}</span>
             </div>
@@ -1141,18 +1284,39 @@
         }
 
         card.innerHTML = cardHtml;
-        elements.matchesContainer.appendChild(card);
+        target.appendChild(card);
       };
 
-      filtered.forEach(renderCard);
+      const dual = multiEv() && state.evFilter === 'all';
+      elements.matchesContainer.className = dual
+        ? 'grid grid-cols-1 gap-4 md:hidden'
+        : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
+      elements.matchesDual.className = dual ? 'hidden md:grid grid-cols-2 gap-4 items-start' : 'hidden';
+      // Narrow screens: one merged list, tagged HS / MS
+      filtered.forEach(m => renderCard(m, elements.matchesContainer, multiEv()));
+      // Wide screens: one column per event
+      if (dual) {
+        state.events.forEach(e => {
+          const col = document.createElement('div');
+          col.className = 'space-y-4 min-w-0';
+          col.innerHTML = `<div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">${evTag(e.label)}<span class="truncate normal-case tracking-normal">${esc(e.name)}</span></div>`;
+          const inner = document.createElement('div');
+          inner.className = 'space-y-4';
+          col.appendChild(inner);
+          filtered.filter(m => m.ev === e.label).forEach(m => renderCard(m, inner, false));
+          if (!inner.children.length) inner.innerHTML = '<div class="text-xs text-slate-500 py-6 text-center">No matches for your selection.</div>';
+          elements.matchesDual.appendChild(col);
+        });
+      }
     }
 
     function renderStandings() {
       elements.standingsTableBody.innerHTML = '';
 
       const filtered = state.standings
-        .filter(t => matchesTeamFilter(t.team, state.teamFilter))
+        .filter(t => matchesTeamFilter(t.team, state.teamFilter) && evVisible(t.ev))
         .sort((a, b) => {
+          if (a.ev !== b.ev) return String(a.ev).localeCompare(String(b.ev));
           const ra = a.rank > 0 ? a.rank : Infinity, rb = b.rank > 0 ? b.rank : Infinity;
           return ra === rb ? String(a.team).localeCompare(String(b.team)) : ra - rb;
         });
@@ -1168,7 +1332,14 @@
         return;
       }
 
+      let lastEv = null;
       filtered.forEach(t => {
+        if (multiEv() && t.ev !== lastEv) {
+          lastEv = t.ev;
+          const head = document.createElement('tr');
+          head.innerHTML = `<td colspan="9" class="py-2 px-4 bg-slate-900/80"><span class="flex items-center gap-2">${evTag(t.ev)}<span class="text-[11px] font-bold text-slate-300">${esc((state.events.find(e => e.label === t.ev) || {}).name || '')}</span></span></td>`;
+          elements.standingsTableBody.appendChild(head);
+        }
         const row = document.createElement('tr');
         row.className = 'hover:bg-slate-800/60 transition border-b border-slate-700/40';
 
@@ -1237,14 +1408,16 @@
 
     function renderSkills() {
       const rows = (state.skills || [])
-        .filter(t => matchesTeamFilter(t.team, state.teamFilter))
+        .filter(t => matchesTeamFilter(t.team, state.teamFilter) && evVisible(t.ev))
         .sort((a, b) => {
+          if (a.ev !== b.ev) return String(a.ev).localeCompare(String(b.ev));
           const ra = a.rank || Infinity, rb = b.rank || Infinity;
           return ra === rb ? String(a.team).localeCompare(String(b.team)) : ra - rb;
         });
-      elements.skillsNote.textContent = state.skillsCount
-        ? `Ranked against ${state.skillsCount} teams with skills scores at this event. Total is best driver score plus best programming score.`
-        : 'No skills scores have been posted for this event yet.';
+      const visibleEvs = state.events.filter(e => evVisible(e.label));
+      elements.skillsNote.textContent = visibleEvs.some(e => e.skillsCount)
+        ? visibleEvs.map(e => `${multiEv() ? e.label + ': ' : ''}ranked against ${e.skillsCount} teams with skills scores`).join(' · ') + '. Total is best driver score plus best programming score.'
+        : 'No skills scores have been posted yet.';
       if (!rows.length) {
         elements.skillsTableBody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-500 text-xs">No skills data for the selected teams.</td></tr>';
         return;
@@ -1253,7 +1426,14 @@
         ? `<span class="font-bold text-white">${score}</span>${att ? `<span class="text-slate-500"> (${att} ${att === 1 ? 'run' : 'runs'})</span>` : ''}`
         : '<span class="text-slate-500">—</span>';
       const rk = (r) => r ? `#${r}` : '—';
-      elements.skillsTableBody.innerHTML = rows.map(t => `
+      let lastSkEv = null;
+      elements.skillsTableBody.innerHTML = rows.map(t => {
+        let head = '';
+        if (multiEv() && t.ev !== lastSkEv) {
+          lastSkEv = t.ev;
+          head = `<tr><td colspan="7" class="py-2 px-4 bg-slate-900/80"><span class="flex items-center gap-2">${evTag(t.ev)}<span class="text-[11px] font-bold text-slate-300">${esc((state.events.find(e => e.label === t.ev) || {}).name || '')}</span></span></td></tr>`;
+        }
+        return head + `
         <tr class="hover:bg-slate-800/60 transition border-b border-slate-700/40">
           <td class="py-3.5 px-4 text-center font-bold text-slate-300">${rk(t.rank)}</td>
           <td class="py-3.5 px-4 font-mono font-bold text-white">${esc(t.team)}</td>
@@ -1262,7 +1442,8 @@
           <td class="py-3.5 px-4 text-center text-slate-300">${rk(t.driverRank)}</td>
           <td class="py-3.5 px-4 text-center">${cell(t.prog, t.progAtt)}</td>
           <td class="py-3.5 px-4 text-center text-slate-300">${rk(t.progRank)}</td>
-        </tr>`).join('');
+        </tr>`;
+      }).join('');
     }
 
     function showStatus(message, type = 'info') {
