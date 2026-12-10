@@ -133,7 +133,7 @@
 
     <section class="bg-slate-800/80 border border-slate-700/70 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
       <div class="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-2">
-        <input id="skuInput" type="text" placeholder="Event code, e.g. RE-V5RC-26-4480" autocomplete="off" spellcheck="false"
+        <input id="skuInput" type="text" placeholder="Event code (or two, separated by a comma)" autocomplete="off" spellcheck="false"
           class="bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 uppercase tracking-wide" />
         <input id="teamsInput" type="text" placeholder="Highlight teams, e.g. 586, 587 (optional)" autocomplete="off" spellcheck="false"
           class="bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 uppercase tracking-wide" />
@@ -279,19 +279,24 @@
     // ---------- Load ----------
     async function load(sku, silent = false) {
       if (sku === DEMO_SKU) { demoLoad(); return; }
-      const ev = await apiGet(`/events?sku%5B%5D=${encodeURIComponent(sku)}`);
-      if (!ev.data || !ev.data.length) throw new Error(`No event found with code ${sku}.`);
-      const event = ev.data[0];
-      const divs = (event.divisions && event.divisions.length) ? event.divisions : [{ id: 1, name: 'Division 1' }];
-      const loaded = [];
-      for (const d of divs) {
-        const matches = await apiAll(`/events/${event.id}/divisions/${d.id}/matches`);
-        const rankRows = await apiAll(`/events/${event.id}/divisions/${d.id}/rankings`).catch(() => []);
-        const ranks = new Map();
-        rankRows.forEach(r => { const n = (r.team?.name || '').toUpperCase(); if (n && r.rank) ranks.set(n, r.rank); });
-        loaded.push({ id: d.id, name: d.name || `Division ${d.id}`, matches, ranks });
+      const codes = sku.split(/[\s,;]+/).filter(Boolean).slice(0, 4);
+      const loaded = [], events = [];
+      for (const [ei, code] of codes.entries()) {
+        const ev = await apiGet(`/events?sku%5B%5D=${encodeURIComponent(code)}`);
+        if (!ev.data || !ev.data.length) throw new Error(`No event found with code ${code}.`);
+        const event = ev.data[0];
+        events.push(event);
+        const divs = (event.divisions && event.divisions.length) ? event.divisions : [{ id: 1, name: 'Division 1' }];
+        for (const d of divs) {
+          const matches = await apiAll(`/events/${event.id}/divisions/${d.id}/matches`);
+          const rankRows = await apiAll(`/events/${event.id}/divisions/${d.id}/rankings`).catch(() => []);
+          const ranks = new Map();
+          rankRows.forEach(r => { const n = (r.team?.name || '').toUpperCase(); if (n && r.rank) ranks.set(n, r.rank); });
+          const base = d.name || `Division ${d.id}`;
+          loaded.push({ id: `${ei}-${d.id}`, name: codes.length > 1 ? `${event.name}: ${base}` : base, matches, ranks });
+        }
       }
-      eventInfo = event;
+      eventInfo = { ...events[0], name: events.map(e => e.name).join(' + ') };
       divisions = loaded;
       if (!activeDiv || !divisions.some(d => d.id === activeDiv)) {
         // default to the division with the most elimination matches
