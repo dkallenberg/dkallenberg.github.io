@@ -121,7 +121,7 @@
         </div>
       </div>
       <div class="flex items-center space-x-3">
-        <a id="backLink" href="vex.matches.html" class="text-xs text-slate-400 hover:text-white transition flex items-center gap-1.5">
+        <a id="backLink" href="vex-matches.html" class="text-xs text-slate-400 hover:text-white transition flex items-center gap-1.5">
           <i data-lucide="arrow-left" class="w-4 h-4"></i><span>Match tracker</span>
         </a>
         <button id="themeToggleBtn" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-700 transition"></button>
@@ -492,7 +492,7 @@
           timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
         }
         const back = new URLSearchParams({ sku, teams: follow.join(',') });
-        $('backLink').href = 'vex.matches.html?' + back.toString();
+        $('backLink').href = 'vex-matches.html?' + back.toString();
       } catch (e) {
         showStatus(e.message, 'error');
       } finally { $('loadBtn').disabled = false; }
