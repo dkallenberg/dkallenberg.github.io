@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Sunday cue editor</title>
+<meta name="claude:search" content="A cue list editor for a church livestream. Add, reorder and edit cues, choose the shot, camera presets and mic changes for each one, and see a small picture of what the stream will show. Checks the list for mistakes, then downloads a page file to import into Bitfocus Companion. Also called a cue builder, show rundown or stream deck cue planner.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141012);--ink:light-dark(#1b1416,#f4eceb);--dim:light-dark(#6a5a5c,#b3a2a3);--line:light-dark(#e4dadb,#3a2e31);--red:light-dark(#9c1830,#8d1a30);--hot:light-dark(#9c1830,#ff8d9d);--sel:light-dark(#fbeef0,#2b1b20);--field:light-dark(#fff,#1e1719);--warn:light-dark(#fff0c2,#463807);--c1:#2463b0;--c2:#b3421f;--c3:#5b7a1e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--red);color:#fff;padding:18px max(16px,calc(50vw - 604px)) 16px}
+.top,.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.05;font-weight:800;margin:0;flex:1 1 260px}
+h2{font-size:20px;margin:0 0 4px}
+.bar{margin-top:14px}
+main{max-width:1240px;margin:auto;padding:16px;display:grid;gap:24px}
+button,select,input{font:inherit;color:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--field);padding:8px 12px}
+button{cursor:pointer;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #2f8cff;outline-offset:2px}
+header button,header select{background:#0000;border-color:#ffffff80;color:#fff}
+header select option{color:#000;background:#fff}
+header select{flex:0 1 260px}
+header .go{background:#fff;color:#7c1024;border-color:#fff}
+.say{font-size:14px;margin:10px 0 0;min-height:1.4em}
+ol{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:32px 96px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 6px;font-weight:400}
+.row[aria-expanded=true]{background:var(--sel)}
+.row b{display:block;font-size:17px;overflow-wrap:anywhere}
+.row small{color:var(--dim);font-size:14px;display:block}
+.num{font-weight:800;color:var(--hot);text-align:end}
+.flag{background:var(--warn);border-radius:6px;padding:2px 8px;font-size:14px;font-weight:600}
+li.drop{box-shadow:0 -3px 0 var(--hot)}
+.shot{position:relative;display:block;aspect-ratio:16/9;background:#26211f;overflow:hidden;border-radius:4px;color:#fff;font-weight:800;width:100%;container-type:inline-size}
+.shot i{position:absolute;display:grid;place-items:center;font-style:normal;font-size:15cqw;line-height:1}
+.shot .c1{background:var(--c1)}.shot .c2{background:var(--c2)}.shot .c3{background:var(--c3)}
+.shot .paper{inset:0;background:repeating-linear-gradient(#f3eee6 0 9%,#a89f94 9% 12%,#f3eee6 12% 17%);border:solid #f3eee6;border-width:5cqw}
+.shot .strip{left:0;right:0;bottom:0;height:20%;background:#f3eee6}
+.shot .bg{inset:0}
+.edit{padding:18px;background:var(--sel);border-radius:12px;display:grid;gap:16px}
+.edit label,.set label{display:grid;gap:4px;font-weight:600;font-size:15px}
+.edit label input,.edit label select{width:100%;font-weight:400;font-size:16px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+.edit .shot{max-width:340px;border-radius:8px}
+fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:600;font-size:15px;margin-bottom:4px}
+.opt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:8px}
+.edit .opt label{display:flex;gap:10px;align-items:center;font-weight:400;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--field)}
+.opt input{width:20px!important;min-height:20px;flex:none;accent-color:var(--red)}
+.warn{background:var(--warn);border-radius:8px;padding:10px 12px;margin:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.hint{color:var(--dim);font-size:14px;margin:0;max-width:65ch}
+details{border-top:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;font-weight:800;font-size:18px;padding:10px 0;min-height:44px}
+.set{display:grid;gap:14px;padding-bottom:14px}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:8px 16px}
+.names div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px}
+dialog{border:0;border-radius:14px;padding:22px;max-width:min(480px,calc(100vw - 32px));background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#000a}
+dialog form{display:grid;gap:14px}dialog p{margin:0}
+.main{background:var(--red);color:#fff;border-color:var(--red)}
+.empty{padding:40px 0;max-width:52ch}
+[hidden]{display:none!important}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}#side{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}#more{grid-column:1/-1}}
+@media(max-width:899px){#side{display:none}}
+@media(max-width:480px){.row{grid-template-columns:26px 72px minmax(0,1fr);gap:10px}.row .flag{grid-column:3;justify-self:start}.edit{padding:14px 12px}}
+</style></head><body>
+<header>
+  <div class="top"><h1>Sunday cue editor</h1><button id="get" class="go" disabled>Download for Companion</button></div>
+  <div class="bar">
+    <select id="lists" aria-label="Cue list"></select>
+    <button id="newList">New list</button><button id="renList">Rename</button><button id="delList">Delete list</button>
+    <button id="undo">Undo</button><button id="redo">Redo</button>
+  </div>
+  <p class="say" id="say" role="status">Loading your lists…</p>
+</header>
+<main>
+  <section aria-label="Cues"><ol id="cues"></ol>
+    <div id="none" class="empty" hidden><h2>No cues yet</h2><p>Add the first cue, or start a new list from the normal Sunday.</p></div>
+    <button id="add" style="margin-top:14px">Add cue at the end</button></section>
+  <aside id="side" aria-label="Selected cue"></aside>
+  <section id="more">
+    <details><summary>Preset names</summary><div class="set"><p class="hint">These names only label the menus here. The positions themselves are saved in the cameras. Leave a name empty to hide that preset.</p>
+      <h2>Camera 2</h2><div class="names" id="n2"></div><h2>Camera 3</h2><div class="names" id="n3"></div></div></details>
+    <details><summary>Timing and numbering</summary><div class="set two">
+      <label for="move">Seconds to let a camera move<input id="move" type="number" min="1.7" max="15" step="0.1"></label>
+      <label for="fade">Seconds for a transition<input id="fade" type="number" min="0.5" max="5" step="0.1"></label>
+      <label for="start">Number of the first cue<input id="start" type="number" min="1" max="99" step="1"></label></div></details>
+    <details><summary>How to put the list in Companion</summary><ol class="set" style="list-style:decimal;padding-left:22px">
+      <li>In Companion, export a full backup first.</li>
+      <li>Press Download for Companion. If the file is still a .zip, double-click it to get the .companionconfig file.</li>
+      <li>In Companion, open Import / Export and import that file onto page 12. It replaces what is on that page.</li>
+      <li>Match atem, Cam1, Cam2, Cam3 and soundcraftui to your own connections. Don’t choose ATEM_Mini_Pro.</li>
+      <li>Press Restart list, then try it with the stream off.</li></ol></details>
+  </section>
+</main>
+<dialog id="ask"><form method="dialog"><h2 id="askT"></h2><p id="askP"></p><label id="askL" for="askI">Name<input id="askI" style="width:100%" maxlength="60" autocomplete="off"></label>
+  <label id="askS" for="askF">Start from<select id="askF" style="width:100%"><option value="copy">A copy of the current list</option><option value="sunday">The normal Sunday</option><option value="blank">An empty list</option></select></label>
+  <div class="top"><button class="main" value="ok" id="askOk">OK</button><button value="no" formnovalidate>Cancel</button></div></form></dialog>
+<script src="builder.js"></script>
+<script src="app.js"></script>
+</body></html>
